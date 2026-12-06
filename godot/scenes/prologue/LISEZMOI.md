@@ -69,15 +69,21 @@ Lance-le avec un affichage de 960 × 540. Sur la machine de rendu partagée, uti
 `flock`, `nice`, `xvfb-run` et `timeout` avec le verrou commun.
 
 ```sh
-Godot --path godot --resolution 960x540 res://scenes/prologue/prologue_bus.tscn -- --prologue-captures=/chemin/vers/captures
+Godot --path godot --audio-driver Dummy --resolution 960x540 res://scenes/prologue/prologue_bus.tscn -- --prologue-captures=/chemin/vers/captures
 ```
+
+Le pilote `Dummy` évite l’ouverture du périphérique ALSA avant le chargement de la scène sur
+les machines de rendu sans sortie audio. Pour jouer avec le son, utilise la commande de lancement
+en début de document.
 
 ## Maquette et v2
 
 Les volumes, les déplacements d’acteurs et les gestes sont sommaires. Les phares, les lampadaires
-et les luminaires sont des lumières 3D. La flaque utilise un reflet dessiné, la chaussée et les vitres
-des matériaux procéduraux. Le rendu logiciel garde l’éclairage direct et coupe le halo et les ombres
-locales coûteuses. La pluie et les bruits ponctuels réemploient les sons du projet. La clochette,
+et les luminaires sont des lumières 3D. La chaussée intègre un reflet planaire ondulé dans la flaque
+du premier plan. Les vitres reprennent le reflet des bandes lumineuses du bus. Le rendu logiciel
+garde l’éclairage direct, limite la caméra de reflet aux sources du premier plan à 320 pixels de
+large et désactive le halo et les ombres locales coûteuses. La pluie et les bruits ponctuels
+réemploient les sons du projet. La clochette,
 le moteur, les essuie-glaces et la fuite des écouteurs sont synthétisés en code.
 
 La v2 développera le plan-séquence en ville, les enfants déguisés et les amis de la fête,

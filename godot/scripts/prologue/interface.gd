@@ -1,9 +1,9 @@
 extends CanvasLayer
 
 const PLUIE = preload("res://shaders/prologue_pluie.gdshader")
-const CLAIR := Color("eee9dc")
-const DOUX := Color("b4c9d2")
-const AMBRE := Color("ffcc88")
+const CLAIR := UiStyle.INK
+const DOUX := UiStyle.INK_DIM
+const AMBRE := UiStyle.WARN
 
 var racine: Control
 var pluie: ShaderMaterial
@@ -18,6 +18,7 @@ var mobile_texte: Label
 var commandes: HBoxContainer
 var menu: PanelContainer
 var lignes_menu: VBoxContainer
+var titre_menu: Label
 var choix: PanelContainer
 var rangee_choix: HBoxContainer
 var pause: PanelContainer
@@ -71,10 +72,15 @@ func construire() -> void:
 	mobile_colonne.add_child(commandes)
 	mobile.hide()
 
-	menu = _panneau(Rect2(28, -135, 210, 233), Vector2(0, 0.5), 0.93)
-	lignes_menu = _colonne(menu, 4)
-	lignes_menu.add_child(_etiquette("DON'T PLAY", 35, CLAIR, true))
+	menu = _panneau(Rect2(27, -99, 257, 179), Vector2(0, 0.5), UiStyle.PANEL.a)
+	menu.add_theme_stylebox_override("panel", UiStyle.box(UiStyle.PANEL, 3, UiStyle.LINE, 1, 14, 10))
+	lignes_menu = _colonne(menu, 5)
+	titre_menu = UiStyle.label("DON'T PLAY", UiStyle.tracked(UiStyle.sans_semi(), 6), UiStyle.LOGO, UiStyle.INK)
+	lignes_menu.add_child(titre_menu)
 	var separateur := HSeparator.new()
+	var filet := StyleBoxLine.new()
+	filet.color = UiStyle.LINE
+	separateur.add_theme_stylebox_override("separator", filet)
 	lignes_menu.add_child(separateur)
 	menu.hide()
 
@@ -158,11 +164,39 @@ func _etiquette(texte: String, taille: int, couleur: Color, gras := false) -> La
 	return l
 
 
-func bouton(parent: Container, texte: String, action: Callable, aligner := false) -> Button:
+func entree_menu(texte: String, action: Callable) -> void:
+	var entree := MenuEntry.new(texte)
+	entree.pressed.connect(action)
+	entree.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	entree.custom_minimum_size.y = 23
+	lignes_menu.add_child(entree)
+
+
+func style_menu() -> void:
+	var net := UiStyle.net()
+	var police := UiStyle.sans() if net else UiStyle.pixel()
+	var police_titre := UiStyle.tracked(UiStyle.sans_semi(), 6) if net else police
+	UiStyle.apply_label(titre_menu, police_titre, UiStyle.LOGO if net else 40, CLAIR if net else UiStyle.GREEN)
+	var repos := UiStyle.empty_box(10, 1)
+	var selection: StyleBox = repos if net else UiStyle.box(UiStyle.GREEN, 0, Color.TRANSPARENT, 0, 10, 1)
+	for enfant in lignes_menu.get_children():
+		if enfant is MenuEntry:
+			var entree := enfant as MenuEntry
+			entree.net = net
+			entree.add_theme_font_override("font", police)
+			entree.add_theme_font_size_override("font_size", UiStyle.MENU + 2 if net else 20)
+			entree.add_theme_color_override("font_color", Color(CLAIR, 0.8) if net else UiStyle.GREEN)
+			for etat in ["hover", "pressed", "focus", "hover_pressed"]:
+				entree.add_theme_color_override("font_%s_color" % etat, CLAIR if net else Color.BLACK)
+				entree.add_theme_stylebox_override(etat, selection)
+			entree.add_theme_stylebox_override("normal", repos)
+			entree.queue_redraw()
+
+
+func bouton(parent: Container, texte: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = texte
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT if aligner else HORIZONTAL_ALIGNMENT_CENTER
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_override("font", UiStyle.sans_semi())
 	b.add_theme_font_size_override("font_size", 16)

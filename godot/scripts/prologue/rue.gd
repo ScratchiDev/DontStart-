@@ -2,6 +2,7 @@ extends Node3D
 
 const Volumes = preload("res://scripts/prologue/volumes.gd")
 const CHAUSSEE = preload("res://shaders/prologue_chaussee.gdshader")
+const Y_CHAUSSEE := -0.005
 const TROTTOIR := Vector3(2.48, 0.13, -2.62)
 const PORTE := Vector3(5.15, 0.23, -24.62)
 
@@ -13,6 +14,9 @@ var ceraf: Node3D
 var tilleuls: Node3D
 var interieur: Node3D
 var reflet: Node3D
+var vue_reflet: SubViewport
+var camera_reflet: Camera3D
+var largeur_reflet: int
 var camera_facade: Node3D
 var volets: Array[MeshInstance3D] = []
 var lampe_perron: Node3D
@@ -34,42 +38,38 @@ func construire(soft: bool) -> void:
 		"platre": v.mat("8d8981"), "beton": v.mat("6b7276"), "pierre": v.mat("5f6665"),
 		"toit": v.mat("3f484e", 0.52), "noir": v.mat("20272a"),
 		"zinc": v.mat("697982", 0.32), "bois": v.mat("554f4b"),
-		"fenetre": v.mat("bea180", 0.79, 0.35), "store": v.mat("8b9391", 0.57),
+		"fenetre": v.mat("b98d63", 0.79, 0.7), "store": v.mat("8b9391", 0.57),
 		"ambre": v.mat("ffc77f", 0.75, 1.2), "vert_ecran": v.mat("9ddbba", 0.6, 0.75),
+		"led_rue": v.mat("bdd5e9", 0.75, 1.2),
 		"vitre": v.mat("232e37", 0.15)
 	}
 	mats.asphalte.shader = CHAUSSEE
 	var ambiance := Environment.new()
 	ambiance.background_mode = Environment.BG_COLOR
-	ambiance.background_color = Color("263746")
+	ambiance.background_color = Color("12151b")
 	ambiance.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambiance.ambient_light_color = Color("90abbf")
-	ambiance.ambient_light_energy = 0.38
-	ambiance.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	ambiance.tonemap_exposure = 1.10
+	ambiance.ambient_light_color = Color("a3afc0")
+	ambiance.ambient_light_energy = 0.075
+	ambiance.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	ambiance.fog_enabled = true
-	ambiance.fog_light_color = Color("4a6275")
-	ambiance.fog_density = 0.014
+	ambiance.fog_light_color = Color("15191f")
+	ambiance.fog_density = 0.032
 	ambiance.glow_enabled = not soft
 	var monde := WorldEnvironment.new()
 	monde.environment = ambiance
 	add_child(monde)
-	var ciel := DirectionalLight3D.new()
-	ciel.light_color = Color("a4c5e4")
-	ciel.light_energy = 0.30
-	ciel.rotation_degrees = Vector3(-30.0, -38.0, 0)
-	add_child(ciel)
 	_route()
 	_ville()
 	_campagne()
 	_laboratoire()
 	_tilleuls(soft)
 	_vestibule()
+	_construire_reflet(ambiance, soft)
 	secteur("ville")
 
 
 func _route() -> void:
-	v.boite(self, Vector3(-1.48, -0.065, -30), Vector3(7.0, 0.12, 160.0), mats.asphalte)
+	v.boite(self, Vector3(-1.48, Y_CHAUSSEE - 0.06, -30), Vector3(7.0, 0.12, 160.0), mats.asphalte)
 	for cote in [-1.0, 1.0]:
 		var x: float = -1.48 + cote * 4.0
 		v.boite(self, Vector3(x, 0.035, -30), Vector3(1.16, 0.16, 160.0), mats.trottoir)
@@ -82,13 +82,16 @@ func _route() -> void:
 
 func _lampadaire(parent: Node3D, x: float, z: float, chaud: bool, ombres := false) -> void:
 	var poteau := v.groupe(parent, Vector3(x, 0.0, z))
-	var direction := -signf(x)
+	var direction := signf(-1.48 - x)
 	v.tube(poteau, Vector3(0, 2.48, 0), Vector3(0.102, 4.96, 0.102), mats.zinc)
 	v.barre(poteau, Vector3(0, 4.8, 0), Vector3(direction * 0.95, 5.07, 0), 0.08, mats.zinc)
 	v.boite(poteau, Vector3(direction, 5.04, 0), Vector3(0.48, 0.16, 0.26), mats.noir)
-	v.boite(poteau, Vector3(direction, 4.95, 0), Vector3(0.33, 0.024, 0.185), mats.ambre)
-	v.spot(poteau, Vector3(direction, 4.93, 0), Vector3(direction * 1.5, 0.0, 0.6),
-		"ffd0a0" if chaud else "c8dfff", 6.1, 12.0, 57.0, ombres)
+	var lampe := v.boite(poteau, Vector3(direction, 4.95, 0), Vector3(0.33, 0.024, 0.185),
+		mats.ambre if chaud else mats.led_rue)
+	lampe.layers |= Volumes.COUCHE_REFLET
+	var faisceau := v.spot(poteau, Vector3(direction, 4.925, 0), Vector3(direction * 2.3, 0.0, 0.3),
+		"ffc078" if chaud else "c3ddff", 10.0, 9.0, 43.0, ombres)
+	faisceau.spot_angle_attenuation = 1.6
 
 
 func _panneau(parent: Node3D, p: Vector3, contenu: String, largeur: float, angle := 0.0) -> void:
@@ -101,14 +104,18 @@ func _panneau(parent: Node3D, p: Vector3, contenu: String, largeur: float, angle
 
 func _fenetre(parent: Node3D, p: Vector3, taille: Vector2, lumiere: bool) -> void:
 	v.boite(parent, p, Vector3(taille.x + 0.16, taille.y + 0.15, 0.11), mats.bois)
-	v.boite(parent, p + Vector3(0, 0, 0.065), Vector3(taille.x, taille.y, 0.05),
+	var vitre := v.boite(parent, p + Vector3(0, 0, 0.065), Vector3(taille.x, taille.y, 0.05),
 		mats.fenetre if lumiere else mats.vitre)
+	if lumiere:
+		vitre.layers |= Volumes.COUCHE_REFLET
+		v.boite(parent, p + Vector3(0, taille.y * 0.22, 0.094), Vector3(taille.x, taille.y * 0.52, 0.016),
+			mats.store)
 	v.boite(parent, p + Vector3(0, 0, 0.101), Vector3(0.055, taille.y, 0.04), mats.bois)
 	v.boite(parent, p + Vector3(0, -taille.y * 0.47, 0.105),
 		Vector3(taille.x + 0.24, 0.066, 0.22), mats.pierre)
 
 
-func _citrouille(parent: Node3D, p: Vector3) -> void:
+func _citrouille(parent: Node3D, p: Vector3) -> Node3D:
 	var citrouille := v.groupe(parent, p)
 	citrouille.rotation.y = 0.4
 	var peau := v.mat("996240", 0.78)
@@ -118,6 +125,7 @@ func _citrouille(parent: Node3D, p: Vector3) -> void:
 	for x in [-0.062, 0.062]:
 		v.boite(citrouille, Vector3(x, 0.03, 0.143), Vector3(0.044, 0.036, 0.013), mats.ambre)
 	v.boite(citrouille, Vector3(0, -0.048, 0.145), Vector3(0.103, 0.026, 0.013), mats.ambre)
+	return citrouille
 
 
 func _ville() -> void:
@@ -138,10 +146,10 @@ func _ville() -> void:
 				for niveau in [1.53, 4.06]:
 					for s in [-1.0, 1.0]:
 						_fenetre(facade, Vector3(decalage + s * 1.37, niveau, 0.38),
-							Vector2(1.19, 1.21), j == 0 or niveau < 2.0)
+							Vector2(1.19, 1.21), (i + j + int(cote == s) + int(niveau)) % 3 == 0)
 				v.boite(facade, Vector3(decalage, 0.67, 0.65), Vector3(1.25, 1.1, 0.72), mats.bois)
 			if i % 2 == 0:
-				_lampadaire(ilot, -1.48 + cote * 4.15, 1.4, true)
+				_lampadaire(ilot, -1.48 + cote * 4.15, 1.4 - cote * 4.8, cote < 0.0)
 		if i < 4:
 			_citrouille(ilot, Vector3(-5.83, 0.38, 2.45))
 			for j in range(5):
@@ -150,16 +158,50 @@ func _ville() -> void:
 				fanion.rotation.x = 0.23 * (j - 2.0)
 	_panneau(ville, Vector3(2.72, 1.9, -3.79), "Place de la Halle", 2.07, -PI * 0.25)
 	reflet = v.groupe(ville)
-	var flaque := v.mat("31414c", 0.08)
-	v.boule(reflet, Vector3(-2.62, 0.007, -8.22), Vector3(3.2, 0.018, 1.57), flaque)
-	var ligne := v.texte(reflet, Vector3(-2.62, 0.023, -8.22), "312  ▸  SAINT-AUBIN-DES-BOIS", 0.17, "b09270")
-	ligne.rotation.x = -PI * 0.5
-	ligne.scale.y = -0.60
-	ligne.double_sided = true
-	v.boite(reflet, Vector3(-4.44, 0.123, -8.85), Vector3(0.65, 0.27, 0.89), mats.pierre)
-	_citrouille(reflet, Vector3(-4.4, 0.405, -8.85))
-	v.omni(reflet, Vector3(-4.33, 0.51, -8.69), "ffc079", 0.53, 2.3)
-	_lampadaire(reflet, -4.95, -10.0, true)
+	v.boite(reflet, Vector3(-4.86, 0.16, -8.85), Vector3(0.47, 0.19, 0.61), mats.pierre)
+	var citrouille := _citrouille(reflet, Vector3(-4.82, 0.387, -8.85))
+	for mesh in citrouille.get_children():
+		mesh.layers |= Volumes.COUCHE_REFLET
+	v.omni(reflet, Vector3(-4.77, 0.53, -8.56), "ffc079", 0.65, 1.6)
+	_lampadaire(reflet, -5.58, -10.3, true)
+
+
+func _construire_reflet(ambiance: Environment, soft: bool) -> void:
+	# Petite vue de la signalétique et des sources, partagée avec le monde du plan.
+	vue_reflet = SubViewport.new()
+	largeur_reflet = 320 if soft else 640
+	vue_reflet.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	vue_reflet.positional_shadow_atlas_size = 0
+	vue_reflet.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	vue_reflet.use_debanding = false
+	add_child(vue_reflet)
+	camera_reflet = Camera3D.new()
+	camera_reflet.cull_mask = Volumes.COUCHE_REFLET
+	camera_reflet.environment = ambiance.duplicate()
+	camera_reflet.environment.glow_enabled = false
+	vue_reflet.add_child(camera_reflet)
+	camera_reflet.make_current()
+	mats.asphalte.set_shader_parameter("image_reflet", vue_reflet.get_texture())
+
+
+func flaque(actif: bool) -> void:
+	reflet.visible = actif
+	mats.asphalte.set_shader_parameter("reflet_actif", actif)
+	vue_reflet.render_target_update_mode = SubViewport.UPDATE_ALWAYS if actif else SubViewport.UPDATE_DISABLED
+
+
+func actualiser_reflet(camera: Camera3D) -> void:
+	var cadre := camera.get_viewport().get_visible_rect().size
+	vue_reflet.size = Vector2i(largeur_reflet, maxi(2, roundi(largeur_reflet * cadre.y / maxf(cadre.x, 1.0))))
+	camera_reflet.fov = camera.fov
+	camera_reflet.near = camera.near
+	camera_reflet.far = camera.far
+	var p := camera.global_position
+	var base := camera.global_basis
+	# Miroir autour de la surface de l’eau. L'axe haut inversé est rétabli à l'échantillonnage.
+	var bas := Vector3(1, -1, 1)
+	p.y = 2.0 * Y_CHAUSSEE - p.y
+	camera_reflet.look_at_from_position(p, p - base.z * bas, -base.y * bas)
 
 
 func _arbre(parent: Node3D, p: Vector3, taille: float) -> void:
@@ -181,23 +223,31 @@ func _campagne() -> void:
 func _laboratoire() -> void:
 	ceraf = v.groupe(self)
 	_lampadaire(ceraf, 3.45, -6.5, false)
-	var labo := v.groupe(ceraf, Vector3(6.2, 0, -8.2))
-	labo.rotation.y = -PI * 0.4
+	var labo := v.groupe(ceraf, Vector3(6.35, 0, -7.35))
+	labo.rotation.y = -PI * 0.35
+	v.spot(ceraf, Vector3(3.6, 4.5, -4.6), Vector3(7.15, 1.1, -7.7),
+		"c3ddff", 5.2, 10.5, 38.0)
 	for i in range(6):
 		var x := 1.49 * (i - 2.5)
-		var h := 3.5 if i < 4 else 1.58
+		var h: float = [2.18, 3.5, 3.38, 3.05, 1.58, 0.87][i]
 		v.boite(labo, Vector3(x, h * 0.5, -1.1), Vector3(0.33, h, 0.41), mats.beton)
 		v.boite(labo, Vector3(x, 0.45, -1.08), Vector3(1.42, 0.9, 0.39), mats.beton)
-		if i < 4:
-			v.boite(labo, Vector3(x, 3.54, -1.13), Vector3(1.45, 0.38, 0.45), mats.beton)
-		else:
-			var debris := v.boite(labo, Vector3(x, 0.19, -0.23), Vector3(0.76, 0.32, 0.47), mats.pierre)
-			debris.rotation.y = i * 0.53
-		v.barre(labo, Vector3(x, 0.44, -0.08), Vector3(x, 1.74, -0.08), 0.041, mats.zinc)
-	v.boite(labo, Vector3(-2.1, 1.35, -2.5), Vector3(4.8, 2.7, 0.32), mats.noir)
-	_panneau(ceraf, Vector3(2.82, 1.79, -4.58), "ZA DU CERAF", 1.66, -PI / 3.0)
-	v.boite(ceraf, Vector3(2.86, 0.59, -2.38), Vector3(0.26, 1.18, 0.32), mats.zinc)
-	v.boite(ceraf, Vector3(2.86, 1.018, -2.203), Vector3(0.185, 0.13, 0.028), mats.ambre)
+		var debris := v.boite(labo, Vector3(x, 0.24, -0.15 + 0.15 * (i % 3)),
+			Vector3(0.77 + 0.12 * i, 0.32, 0.56), mats.pierre)
+		debris.rotation = Vector3(0.12 * (i - 2), i * 0.53, 0.14 * (i % 3))
+		v.barre(labo, Vector3(x, h - 0.21, -1.1), Vector3(x + 0.26, h + 0.39, -0.92), 0.024, mats.zinc)
+	v.boite(labo, Vector3(-0.92, 3.4, -1.13), Vector3(3.23, 0.3, 0.53), mats.beton)
+	var dalle := v.boite(labo, Vector3(1.03, 2.95, -1.11), Vector3(1.34, 0.27, 0.54), mats.beton)
+	dalle.rotation.z = -0.53
+	v.boite(labo, Vector3(-1.65, 1.02, -2.5), Vector3(4.1, 2.04, 0.32), mats.noir)
+	_panneau(ceraf, Vector3(3.66, 1.52, -7.8), "ZA DU CERAF", 1.5, -PI / 3.0)
+	var borne := v.groupe(ceraf, Vector3(3.12, 0.11, -3.02))
+	borne.rotation.y = -1.11
+	v.boite(borne, Vector3(0, 0.66, 0), Vector3(0.43, 1.28, 0.28), mats.zinc)
+	v.boite(borne, Vector3(0, 1.07, 0.148), Vector3(0.40, 0.30, 0.034), mats.noir)
+	v.texte(borne, Vector3(0, 1.101, 0.169), "HORS\nSERVICE", 0.059, "ffbe78")
+	v.boite(borne, Vector3(0, 0.973, 0.169), Vector3(0.044, 0.019, 0.012), mats.ambre)
+	v.omni(borne, Vector3(0, 1.06, 0.23), "ffad61", 0.16, 0.65)
 
 
 func _tilleuls(soft: bool) -> void:

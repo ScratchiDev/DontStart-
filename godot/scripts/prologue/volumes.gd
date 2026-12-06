@@ -1,6 +1,8 @@
 extends RefCounted
 ## Primitives communes à la carrosserie et à la rue. Un mètre par unité.
 
+const COUCHE_REFLET := 1 << 1
+
 var cube := BoxMesh.new()
 var sphere := SphereMesh.new()
 var cylindre := CylinderMesh.new()

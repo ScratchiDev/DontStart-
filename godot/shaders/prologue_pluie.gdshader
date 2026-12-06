@@ -1,5 +1,5 @@
 shader_type canvas_item;
-render_mode unshaded;
+render_mode unshaded, blend_premul_alpha;
 
 uniform float intensite : hint_range(0.0, 1.0) = 0.0;
 uniform float voile : hint_range(0.0, 1.0) = 0.27;
@@ -15,8 +15,8 @@ float pluie(vec2 uv, float densite, float vitesse) {
 }
 
 void fragment() {
-	float averses = pluie(UV, 161.0, 8.0) * 0.33 + pluie(UV + 0.173, 87.0, 12.0) * 0.2;
+	float averses = pluie(UV, 161.0, 8.0) * 0.15 + pluie(UV + 0.173, 87.0, 12.0) * 0.24;
+	float gouttes = averses * intensite;
 	float vignette = smoothstep(0.19, 0.75, length(UV - 0.5)) * voile;
-	COLOR = vec4(mix(vec3(0.009, 0.016, 0.023), vec3(0.54, 0.72, 0.83), averses * intensite * 2.4),
-		vignette + averses * intensite);
+	COLOR = vec4(vec3(0.32, 0.42, 0.50) * gouttes, gouttes + vignette * (1.0 - gouttes));
 }

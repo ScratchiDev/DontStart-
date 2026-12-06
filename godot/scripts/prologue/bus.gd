@@ -3,10 +3,12 @@ extends Node3D
 
 const Volumes = preload("res://scripts/prologue/volumes.gd")
 const VITRE = preload("res://shaders/prologue_vitre.gdshader")
+const COUCHE_FRATRIE := 1 << 2
 const X_SIEGE := 0.87
 const Z_SIEGE := 1.27
 const Z_PORTE := -2.62
 const SEUIL := Vector3(1.5, 0.0, Z_PORTE)
+const Z_LUMINAIRES := Vector4(-3.0, -0.8, 1.45, 3.65)
 
 var v := Volumes.new()
 var mats := {}
@@ -25,8 +27,11 @@ var zones: Array[Node3D] = []
 var electrique: Node3D
 var balayage: SpotLight3D
 var spot_choix: SpotLight3D
+var contre_jour: SpotLight3D
+var phares: Array[SpotLight3D] = []
 var essuie: Node3D
 var buee: Array[ShaderMaterial] = []
+var vitres: Array[ShaderMaterial] = []
 var empreinte := false
 var compteur := 2
 var alimente := true
@@ -35,15 +40,20 @@ var alimente := true
 func construire(soft: bool) -> void:
 	doux = soft
 	mats = {
-		"coque": v.mat("72818a", 0.38), "bas": v.mat("27343b", 0.42),
-		"sol": v.mat("48545a", 0.58), "plafond": v.mat("a7b1b5"),
-		"pneu": v.mat("1d2428"), "metal": v.mat("8c9da4", 0.31),
-		"siege": v.mat("535f66"), "coque_siege": v.mat("88969a", 0.63),
-		"trait": v.mat("d2b474"), "led": v.mat("cfe9ff", 0.48, 1.1),
-		"ambre": v.mat("f3b877", 0.85, 1.3), "rouge": v.mat("a7322a", 0.6, 1.3),
+		"coque": v.mat("485760", 0.42), "bas": v.mat("252f36", 0.54),
+		"sol": v.mat("303b43", 0.67), "plafond": v.mat("697580"),
+		"pneu": v.mat("1d2428"), "metal": v.mat("57636a", 0.43),
+		"siege": v.mat("26343e", 0.97), "coque_siege": v.mat("404f5b", 0.68),
+		"trait": v.mat("ac905a"), "led": v.mat("c5dcf1", 0.48, 0.75),
+		"ambre": v.mat("f3b877", 0.85, 1.3), "rouge": v.mat("bc3022", 0.6, 1.8),
 		"ecran": v.mat("14252d", 0.51, 0.42), "noir": v.mat("182026"),
-		"gris": v.mat("6a747d"), "prune": v.mat("554258"), "gant": v.mat("8a8582")
+		"gris": v.mat("252c32", 0.95), "prune": v.mat("292332", 0.95), "gant": v.mat("23262b"),
+		"masque": v.mat("090b0e")
 	}
+	mats.metal.metallic = 0.56
+	mats.metal.anisotropy_enabled = not soft
+	mats.metal.anisotropy = 0.42
+	mats.masque.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	electrique = v.groupe(self)
 	_coque()
 	_interieur()
@@ -53,6 +63,9 @@ func construire(soft: bool) -> void:
 	spot_choix = v.spot(electrique, Vector3(-2.8, 3.5, 2.1), Vector3(-X_SIEGE, 1.2, Z_SIEGE),
 		"ffd0a0", 4.2, 7.0, 23.0)
 	spot_choix.hide()
+	contre_jour = v.spot(electrique, Vector3.ZERO, Vector3.FORWARD, "acc6e0", 1.65, 1.8, 27.0)
+	contre_jour.light_cull_mask = COUCHE_FRATRIE
+	contre_jour.hide()
 	balayage = v.spot(electrique, Vector3(1.39, 1.83, 0.1), Vector3(8.0, 2.3, -3.2),
 		"d4eaff", 5.6, 13.0, 35.0)
 	balayage.hide()
@@ -87,10 +100,14 @@ func _coque() -> void:
 			roue.rotation.z = PI * 0.5
 			var moyeu := v.tube(self, Vector3(x * 1.12, 0.45, z), Vector3(0.38, 0.05, 0.38), mats.metal)
 			moyeu.rotation.z = PI * 0.5
-		v.boite(electrique, Vector3(cote * 0.96, 0.72, -4.955), Vector3(0.58, 0.14, 0.08), mats.led)
-		v.spot(electrique, Vector3(cote * 0.96, 0.74, -5.02), Vector3(cote * 1.2, 0.0, -18.0),
-			"ccdfff", 4.5, 23.0, 26.0, not doux and cote < 0.0)
+		var phare := v.boite(electrique, Vector3(cote * 0.96, 0.72, -4.955),
+			Vector3(0.58, 0.14, 0.08), mats.led)
+		phare.layers |= Volumes.COUCHE_REFLET
+		phares.append(v.spot(electrique, Vector3(cote * 0.96, 0.74, -5.02),
+			Vector3(cote * 1.2, 0.0, -15.0), "ccdfff", 4.1, 17.0, 18.0, not doux and cote < 0.0))
 		v.boite(electrique, Vector3(cote * 1.02, 0.73, 4.99), Vector3(0.38, 0.14, 0.05), mats.rouge)
+		v.spot(electrique, Vector3(cote * 1.02, 0.71, 5.034), Vector3(cote * 1.12, 0.0, 8.4),
+			"ff5036", 0.85, 5.5, 28.0)
 	for sens in [-1.0, 1.0]:
 		var battant := v.groupe(self, Vector3(1.365, 0.0, Z_PORTE + sens * 0.49))
 		portes.append(battant)
@@ -113,6 +130,8 @@ func _vitre(parent: Node3D, p: Vector3, taille: Vector2, angle: float) -> Shader
 	quad.size = taille
 	var matiere := ShaderMaterial.new()
 	matiere.shader = VITRE
+	matiere.set_shader_parameter("z_luminaires", Z_LUMINAIRES)
+	vitres.append(matiere)
 	var vitrage := v.forme(parent, quad, p, Vector3.ONE, matiere)
 	vitrage.rotation.y = angle
 	vitrage.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -120,12 +139,13 @@ func _vitre(parent: Node3D, p: Vector3, taille: Vector2, angle: float) -> Shader
 
 
 func _interieur() -> void:
-	for z in [-3.0, -0.8, 1.45, 3.65]:
+	for i in range(4):
+		var z := Z_LUMINAIRES[i]
 		var zone := v.groupe(electrique)
 		zones.append(zone)
 		for cote in [-1.0, 1.0]:
 			v.boite(zone, Vector3(cote * 0.82, 2.588, z), Vector3(0.09, 0.032, 1.45), mats.led)
-		v.omni(zone, Vector3(0, 2.34, z), "c1e2ff", 0.96, 4.3)
+		v.omni(zone, Vector3(0, 2.28, z), "c1dcf6", 0.64, 3.1)
 	for cote in [-1.0, 1.0]:
 		for z in [-0.13, Z_SIEGE, 2.64, 3.96]:
 			var x: float = cote * X_SIEGE
@@ -151,7 +171,8 @@ func _ecrans() -> void:
 	var facade := v.groupe(electrique, Vector3(0, 2.48, -4.99))
 	facade.rotation.y = PI
 	v.boite(facade, Vector3.ZERO, Vector3(2.39, 0.3, 0.04), mats.noir)
-	v.texte(facade, Vector3(0, 0, 0.023), "312  ▸  SAINT-AUBIN-DES-BOIS", 0.122, "ffcb86")
+	var destination := v.texte(facade, Vector3(0, 0, 0.023), "312  ▸  SAINT-AUBIN-DES-BOIS", 0.122, "ffcb86")
+	destination.layers |= Volumes.COUCHE_REFLET
 	v.boite(electrique, Vector3(0, 2.46, 5.04), Vector3(1.88, 0.3, 0.04), mats.noir)
 	arriere = v.texte(electrique, Vector3(0, 2.46, 5.068), "312  ▸  LES TILLEULS", 0.124, "ffbf79")
 	v.boite(self, Vector3(0, 2.36, -4.54), Vector3(1.7, 0.34, 0.13), mats.noir)
@@ -159,7 +180,7 @@ func _ecrans() -> void:
 	ecran = v.texte(electrique, Vector3(0, 2.39, -4.44), "2 passagers à bord", 0.121, "caeeff")
 	arret = v.texte(electrique, Vector3(0, 2.275, -4.44), "312  ·  Service autonome", 0.078, "ffcc88")
 	diagnostic = v.groupe(electrique, Vector3(0, 1.85, -3.19))
-	v.boite(diagnostic, Vector3(0, 0.48, -0.07), Vector3(0.13, 0.63, 0.09), mats.bas)
+	v.boite(diagnostic, Vector3(-0.41, 0.48, -0.07), Vector3(0.058, 0.63, 0.09), mats.bas)
 	v.boite(diagnostic, Vector3.ZERO, Vector3(0.97, 0.64, 0.05), mats.noir)
 	v.boite(diagnostic, Vector3(0, 0, 0.03), Vector3(0.91, 0.58, 0.014), mats.ecran)
 	v.texte(diagnostic, Vector3(0, 0.235, 0.045), "CAPTEUR AVANT  /  312", 0.072, "a8d4e3")
@@ -180,8 +201,10 @@ func _ado(i: int) -> void:
 	habillage.append(v.groupe(ado))
 	var corps := habillage[i]
 	v.boule(corps, Vector3(0, 0.32, 0), Vector3(0.48, 0.67, 0.35), veste)
-	v.boule(corps, Vector3(0, 0.75, 0.012), Vector3(0.36, 0.42, 0.35), veste)
-	v.boule(corps, Vector3(0, 0.73, -0.113), Vector3(0.26, 0.28, 0.12), mats.noir)
+	v.boule(corps, Vector3(0, 0.54, 0.012), Vector3(0.38, 0.31, 0.33), veste)
+	var capuche := v.boule(corps, Vector3(0, 0.713, 0.023), Vector3(0.365, 0.47, 0.37), veste)
+	capuche.rotation.x = -0.15
+	v.boule(corps, Vector3(0, 0.725, -0.113), Vector3(0.26, 0.28, 0.12), mats.masque)
 	var fenetre := signf(x)
 	var manche := v.groupe(corps, Vector3(0.22 * fenetre, 0.37, -0.03))
 	manches.append(manche)
@@ -196,10 +219,27 @@ func _ado(i: int) -> void:
 		v.boite(jambe, Vector3(0, -0.42, -0.4), Vector3(0.14, 0.089, 0.24), mats.noir)
 	var affiche := v.groupe(corps, Vector3(0, 0.74, -0.188))
 	affiche.rotation.y = PI
-	v.boite(affiche, Vector3.ZERO, Vector3(0.255, 0.162, 0.046), mats.ecran)
+	v.boite(affiche, Vector3.ZERO, Vector3(0.255, 0.162, 0.046), mats.masque)
 	var led := v.texte(affiche, Vector3(0, 0, 0.028), "··  ··", 0.062, "ffc68e")
 	masques.append(led)
 	affiche.hide()
+	for mesh in corps.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers |= COUCHE_FRATRIE
+
+
+func cadrage_masque(i: int, actif: bool) -> void:
+	contre_jour.visible = actif
+	if actif:
+		var x := X_SIEGE * (2.0 * i - 1.0)
+		contre_jour.position = Vector3(x * 1.47, 2.19, Z_SIEGE + 0.39)
+		contre_jour.look_at(to_global(Vector3(x, 1.52, Z_SIEGE)))
+
+
+func cadrage_flaque(actif: bool) -> void:
+	position = Vector3(-2.15, 0.0, -20.0) if actif else Vector3.ZERO
+	rotation.y = PI if actif else 0.0
+	for phare in phares:
+		phare.visible = not actif
 
 
 func choix(i: int, t: float) -> void:
@@ -226,6 +266,21 @@ func courant(actif: bool) -> void:
 	if actif:
 		for zone in zones:
 			zone.show()
+	_reflets_vitres(zones.size() if actif else 0)
+
+
+func extinction_progressive(t: float) -> void:
+	var allumees := 0
+	for i in range(zones.size()):
+		zones[i].visible = t < 7.0 + 2.3 * i
+		allumees += int(zones[i].visible)
+	_reflets_vitres(allumees)
+
+
+func _reflets_vitres(allumees: int) -> void:
+	for vitre in vitres:
+		vitre.set_shader_parameter("decalage_bus", position.z)
+		vitre.set_shader_parameter("zones_allumees", allumees)
 
 
 func ouvrir(fraction: float) -> void:

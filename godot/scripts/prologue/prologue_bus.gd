@@ -103,6 +103,7 @@ func _ready() -> void:
 
 func _reglages() -> void:
 	cam.fov = Game.fov
+	ui.style_menu()
 	if Qualite.soft():
 		var viewport := get_viewport()
 		viewport.positional_shadow_atlas_size = 1024
@@ -129,10 +130,10 @@ func _construire_accessoires() -> void:
 
 
 func _construire_menus() -> void:
-	ui.bouton(ui.lignes_menu, "Continuer", _continuer_titre, true)
-	ui.bouton(ui.lignes_menu, "Nouvelle partie", nouvelle_partie, true)
-	ui.bouton(ui.lignes_menu, "Options", _options, true)
-	ui.bouton(ui.lignes_menu, "Quitter", quitter.bind(0), true)
+	ui.entree_menu("Continuer", _continuer_titre)
+	ui.entree_menu("Nouvelle partie", nouvelle_partie)
+	ui.entree_menu("Options", _options)
+	ui.entree_menu("Quitter", quitter.bind(0))
 	for i in range(HEROS.size()):
 		var bouton := ui.bouton(ui.rangee_choix, HEROS[i], choisir.bind(i))
 		bouton.mouse_entered.connect(_survoler.bind(i))
@@ -329,6 +330,10 @@ func avancer(delta: float, mouvement := Vector2.ZERO) -> void:
 
 
 func _entrer(prochain: int) -> void:
+	if prochain == Plan.FLAQUE or plan == Plan.FLAQUE:
+		var ouverture := prochain == Plan.FLAQUE
+		rue.flaque(ouverture)
+		bus.cadrage_flaque(ouverture)
 	plan = prochain
 	temps = 0.0
 	# Chaque plan présente son interface et son point de départ, y compris après un saut.
@@ -343,18 +348,15 @@ func _entrer(prochain: int) -> void:
 	ui.pluie.set_shader_parameter("intensite", 0.0)
 	accessoire.hide()
 	poing.hide()
+	bus.cadrage_masque(aine, plan == Plan.DEUX)
 	camera_active = plan in [Plan.DEUX, Plan.HALLE, Plan.MAMAN, Plan.CERAF, Plan.ROUTE,
 		Plan.PIETON, Plan.COUPURE, Plan.RETOUR, Plan.TILLEULS, Plan.DEPART, Plan.HAIE, Plan.PERRON]
 	ui.repere.visible = plan in [Plan.TILLEULS, Plan.HAIE, Plan.PERRON]
 	match plan:
 		Plan.FLAQUE:
 			rue.secteur("ville")
-			rue.reflet.show()
 			son.ambiance(true, true)
-		Plan.VILLE, Plan.ENTREE:
-			rue.reflet.hide()
 		Plan.TITRE:
-			rue.reflet.hide()
 			rue.secteur("ville")
 			son.ambiance(false, true, true)
 			ui.menu.show()
@@ -369,7 +371,7 @@ func _entrer(prochain: int) -> void:
 			bus.arret.text = "ARRÊT DEMANDÉ"
 		Plan.DEUX:
 			son.ambiance(false, true)
-			_pov(_siege(), _siege() + Vector3(1.72 * (1 - 2 * hero), 0.0, -0.27))
+			_pov(_siege(), Vector3(-_siege().x, 1.68, Bus.Z_SIEGE))
 			_position_aine()
 			_compter(2)
 			bus.masques[aine].get_parent().show()
@@ -400,7 +402,7 @@ func _entrer(prochain: int) -> void:
 			bus.arret.text = "ZA DU CERAF"
 			son.ambiance(false, false)
 			son.effet_3d("door_slide", bus.to_global(Bus.SEUIL), -10.0)
-			_pov(_siege(), Vector3(2.87, 1.72, -4.55))
+			_pov(Vector3(0.03, 1.98, -1.16), Vector3(4.8, 1.28, -6.15))
 		Plan.ROUTE:
 			rue.secteur("campagne")
 			bus.ouvrir(0.0)
@@ -413,7 +415,7 @@ func _entrer(prochain: int) -> void:
 			bus.arret.text = "Arrêt de sécurité"
 			son.ambiance(false, false)
 			son.bip("carillon")
-			_pov(_siege(), bus.diagnostic.position)
+			_pov(Vector3(0.04, 1.96, 2.27), bus.diagnostic.position + Vector3(0, -0.12, 0))
 		Plan.COUPURE:
 			bus.courant(false)
 			son.courant(false)
@@ -425,7 +427,7 @@ func _entrer(prochain: int) -> void:
 			_compter(2, true)
 			son.courant(true)
 			moteur_repris = true
-			_pov(_siege(), Vector3(0.08 * (1 - 2 * hero), 1.42, -1.6))
+			_pov(Vector3(0.0, 2.03, 3.5), Vector3(0.16, 1.57, -4.2))
 		Plan.TILLEULS:
 			rue.rouler_campagne(0.0)
 			rue.secteur("tilleuls")
@@ -540,6 +542,8 @@ func _pose_camera() -> void:
 		vise = Basis(droite, tangage) * vise
 	if not vise.is_zero_approx():
 		cam.look_at_from_position(origine, origine + vise)
+	if plan == Plan.FLAQUE:
+		rue.actualiser_reflet(cam)
 
 
 func _animer(t: float) -> void:
@@ -551,8 +555,8 @@ func _animer(t: float) -> void:
 		Plan.FLAQUE:
 			ui.pluie.set_shader_parameter("intensite", 0.85)
 			ui.noir(1.0 - smoothstep(0.9, 2.8, t))
-			_cadrer(Vector3(-2.34, 0.24, -6.41).lerp(Vector3(-2.47, 0.32, -6.68), f),
-				Vector3(-2.98, 0.03, -8.28))
+			_cadrer(Vector3(-2.74, 0.29, -6.09).lerp(Vector3(-2.82, 0.40, -6.44), f),
+				Vector3(-3.15, 0.04, -8.52))
 		Plan.VILLE:
 			ui.pluie.set_shader_parameter("intensite", 0.8)
 			ui.carte.text = "31 octobre 2040" if t > 0.8 and t < 6.0 else ""
@@ -641,8 +645,7 @@ func _animer(t: float) -> void:
 			bus_depart_z = bus.position.z
 			bus.balayage.visible = t > 3.5 and t < 17.0
 			bus.balayage.light_energy = 5.6 * (1.0 - smoothstep(12.0, 17.0, t))
-			for i in range(bus.zones.size()):
-				bus.zones[i].visible = t < 7.0 + 2.3 * i
+			bus.extinction_progressive(t)
 			ui.pluie.set_shader_parameter("intensite", 0.82)
 		Plan.HAIE:
 			_promener()
